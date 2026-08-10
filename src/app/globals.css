@@ -61,6 +61,46 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* A stray wide child (a table, a long code) used to widen the whole page
+       and let the layout slide sideways. Panning is now confined to the
+       scroll containers that opt into it. */
+    overflow-x: hidden;
+  }
+
+  /* iOS Safari zooms the page in whenever a focused field is under 16px, and
+     never zooms back out — the single worst offender on the data-entry
+     screens. Sizing the control at 16px on small screens removes the trigger
+     at the source; ≥640px returns to the tighter desktop scale. */
+  @media (max-width: 639px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
+  /* Momentum scrolling for the horizontally-pannable tables, and no rubber-band
+     chaining to the page behind them. */
+  .table-scroll {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Keeps content clear of the notch and the home indicator. */
+  .safe-bottom {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  /* Fitts's Law: a touch target must be reachable without precision aiming.
+     44px is the platform minimum on both iOS and Android. Applied to the
+     controls that are genuinely tapped on a phone rather than globally, so
+     dense desktop toolbars keep their compact rhythm. */
+  @media (pointer: coarse) {
+    .touch-target,
+    .touch-target button,
+    button.touch-target {
+      min-height: 44px;
+    }
   }
 }
 

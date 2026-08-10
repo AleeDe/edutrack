@@ -13,17 +13,30 @@ const REGION_ID = "attendance-qr-region";
 /**
  * Ignore repeat decodes of the same payload inside this window. The camera
  * decodes many frames per second, and without this one card held up to the
- * lens would fire dozens of check-ins.
+ * lens would fire dozens of look-ups.
  */
 const DEBOUNCE_MS = 3000;
 
+/**
+ * Full-screen camera scanner.
+ *
+ * It is presented as its own overlay rather than a panel inside the page for
+ * two reasons: on a phone a viewfinder squeezed into a card column is too small
+ * to aim, and a scanning operator should have exactly one thing on screen. The
+ * viewfinder is centred with a cut-out frame so the aiming point is unambiguous.
+ *
+ * `paused` freezes decoding while the confirmation sheet is open, so the camera
+ * cannot queue a second student behind the one being reviewed.
+ */
 export function QrScanner({
   onScan,
   onClose,
+  paused = false,
 }: {
   /** Called with a student id once the payload signature verifies. */
   onScan: (studentId: string) => void;
   onClose: () => void;
+  paused?: boolean;
 }) {
   const [starting, setStarting] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +46,8 @@ export function QrScanner({
   const lastScan = useRef<{ text: string; at: number } | null>(null);
   const onScanRef = useRef(onScan);
   onScanRef.current = onScan;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   useEffect(() => {
     // The library touches `navigator`/`document` on import, so it can only be
@@ -65,8 +80,20 @@ export function QrScanner({
 
         await scanner.start(
           { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 240, height: 240 } },
+          {
+            fps: 10,
+            // Sized from the viewport so the box tracks the phone's camera
+            // feed instead of a fixed 240px that overflows narrow screens.
+            qrbox: (viewWidth, viewHeight) => {
+              const edge = Math.floor(Math.min(viewWidth, viewHeight) * 0.7);
+              return { width: edge, height: edge };
+            },
+            aspectRatio: 1,
+          },
           (decoded) => {
+            // While the confirmation sheet is up, decoded frames are dropped.
+            if (pausedRef.current) return;
+
             const now = Date.now();
             const previous = lastScan.current;
             if (
@@ -114,30 +141,83 @@ export function QrScanner({
     };
   }, []);
 
-  return (
-    <div className="space-y-3">
-      <div className="relative overflow-hidden rounded-lg bg-slate-900">
-        <div id={REGION_ID} className="w-full [&_video]:w-full" />
+  // The page behind must not scroll while the camera owns the screen.
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, []);
 
-        {starting && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-slate-300">
-            <Loader2 className="h-6 w-6 animate-spin" />
-            Starting camera…
-          </div>
-        )}
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-slate-950">
+      {/* Header — Close is top-left-adjacent and large, so exiting never
+          requires precision. */}
+      <div className="flex items-center justify-between px-4 py-3 text-white">
+        <span className="text-sm font-medium">Scan Student QR</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close camera"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+        >
+          <X className="h-5 w-5" />
+        </button>
       </div>
 
-      {error && (
-        <p className="text-sm text-red-600">
-          {error} Check that the browser has camera permission, and that the
-          site is served over HTTPS.
-        </p>
-      )}
+      {/* Viewfinder — centred, square, with a framing reticle. */}
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden">
+        <div className="relative aspect-square w-full max-w-sm">
+          <div
+            id={REGION_ID}
+            className="h-full w-full overflow-hidden rounded-2xl [&_video]:h-full [&_video]:w-full [&_video]:rounded-2xl [&_video]:object-cover"
+          />
 
-      <Button variant="outline" onClick={onClose} className="w-full">
-        <X className="mr-2 h-4 w-4" />
-        Close Camera
-      </Button>
+          {/* Corner marks read as "aim here" without hiding the feed. */}
+          {!error && (
+            <div className="pointer-events-none absolute inset-0">
+              <Corner className="left-3 top-3 border-l-4 border-t-4 rounded-tl-xl" />
+              <Corner className="right-3 top-3 border-r-4 border-t-4 rounded-tr-xl" />
+              <Corner className="bottom-3 left-3 border-b-4 border-l-4 rounded-bl-xl" />
+              <Corner className="bottom-3 right-3 border-b-4 border-r-4 rounded-br-xl" />
+            </div>
+          )}
+
+          {starting && !error && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-2xl bg-slate-900 text-sm text-slate-300">
+              <Loader2 className="h-6 w-6 animate-spin" />
+              Starting camera…
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="safe-bottom space-y-3 px-4 pt-2">
+        {error ? (
+          <p className="rounded-xl bg-red-500/10 p-3 text-sm text-red-200">
+            {error}
+          </p>
+        ) : (
+          <p className="text-center text-sm text-slate-400">
+            {paused
+              ? "Paused — confirm the student to continue."
+              : "Hold the student's QR card inside the frame."}
+          </p>
+        )}
+
+        <Button
+          variant="outline"
+          onClick={onClose}
+          className="h-12 w-full border-white/20 bg-white/10 text-base text-white hover:bg-white/20 hover:text-white"
+        >
+          Close Camera
+        </Button>
+      </div>
     </div>
   );
+}
+
+function Corner({ className }: { className: string }) {
+  return <div className={`absolute h-7 w-7 border-white/80 ${className}`} />;
 }

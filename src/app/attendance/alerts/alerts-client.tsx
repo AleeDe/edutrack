@@ -74,7 +74,7 @@ export function AlertsClient({ rows }: { rows: AlertRow[] }) {
       </Card>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="table-scroll overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>

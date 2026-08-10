@@ -117,24 +117,31 @@ export function RegisterTable({
         <SummaryTile label="Not Marked" value={notMarked} tone="slate" />
       </div>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      {/* Search stays full-width and Refresh collapses to an icon on phones,
+          so the pair never wraps into two rows on a narrow screen. */}
+      <div className="flex items-center gap-2">
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search name, class or code…"
-          className="flex-1"
+          type="search"
+          enterKeyHint="search"
+          aria-label="Search register"
+          className="h-11 flex-1"
         />
         <Button
           variant="outline"
           onClick={() => void refresh(true)}
           disabled={refreshing}
+          aria-label="Refresh register"
+          className="h-11 w-11 shrink-0 p-0 sm:w-auto sm:px-4"
         >
           {refreshing ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin sm:mr-2" />
           ) : (
-            <RefreshCw className="mr-2 h-4 w-4" />
+            <RefreshCw className="h-4 w-4 sm:mr-2" />
           )}
-          Refresh
+          <span className="hidden sm:inline">Refresh</span>
         </Button>
       </div>
 
@@ -145,42 +152,50 @@ export function RegisterTable({
         </Card>
       )}
 
-      <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Class</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Check In</TableHead>
-                <TableHead>Check Out</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.length === 0 && (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="py-12 text-center text-sm text-slate-500"
-                  >
-                    No students match your search.
-                  </TableCell>
-                </TableRow>
-              )}
+      {visible.length === 0 ? (
+        <Card className="p-12 text-center text-sm text-slate-500">
+          No students match your search.
+        </Card>
+      ) : (
+        <>
+          {/* Phones get one card per student. A six-column table forced either
+              a squint or a sideways scroll for every single lookup; stacking
+              the same fields keeps them all readable and puts the two actions
+              at full tap size. */}
+          <div className="space-y-2 md:hidden">
+            {visible.map((row) => (
+              <RegisterCardView key={row.id} row={row} onApply={applyRecord} />
+            ))}
+          </div>
 
-              {visible.map((row) => (
-                <RegisterRowView
-                  key={row.id}
-                  row={row}
-                  onApply={applyRecord}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
+          {/* From md up the table is genuinely the better scan pattern. */}
+          <Card className="hidden overflow-hidden md:block">
+            <div className="table-scroll overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Class</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Check In</TableHead>
+                    <TableHead>Check Out</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visible.map((row) => (
+                    <RegisterRowView
+                      key={row.id}
+                      row={row}
+                      onApply={applyRecord}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        </>
+      )}
 
       <p className="text-center text-xs text-slate-400">
         Auto-refreshes every 30 seconds.
@@ -189,13 +204,14 @@ export function RegisterTable({
   );
 }
 
-function RegisterRowView({
-  row,
-  onApply,
-}: {
-  row: RegisterRow;
-  onApply: (studentId: string, record: AttendanceRecord) => void;
-}) {
+/**
+ * The marking behaviour shared by the phone card and the desktop row, so the
+ * two presentations can never drift apart in what they actually do.
+ */
+function useRegisterRow(
+  row: RegisterRow,
+  onApply: (studentId: string, record: AttendanceRecord) => void
+) {
   const [pending, startTransition] = useTransition();
 
   function mark(status: "present" | "absent") {
@@ -213,7 +229,84 @@ function RegisterRowView({
   }
 
   const status = row.record?.status ?? null;
-  const isPresent = status === "present" || status === "late";
+  return {
+    pending,
+    mark,
+    status,
+    isPresent: status === "present" || status === "late",
+  };
+}
+
+/** One student as a stacked card — the phone layout. */
+function RegisterCardView({
+  row,
+  onApply,
+}: {
+  row: RegisterRow;
+  onApply: (studentId: string, record: AttendanceRecord) => void;
+}) {
+  const { pending, mark, status, isPresent } = useRegisterRow(row, onApply);
+
+  return (
+    <Card className="p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-slate-900">{row.name}</p>
+          <p className="truncate text-xs text-slate-500">
+            <span className="font-mono">{row.unique_code}</span> ·{" "}
+            {row.class_name}
+          </p>
+        </div>
+        <RegisterStatusBadge status={status} />
+      </div>
+
+      {/* Times only appear once there is something to show, keeping an
+          unmarked card visually quiet. */}
+      {(row.record?.check_in || row.record?.check_out) && (
+        <div className="mt-2 flex gap-4 text-xs text-slate-600">
+          <span className="tabular-nums">
+            In: <strong>{formatClock(row.record?.check_in)}</strong>
+          </span>
+          <span className="tabular-nums">
+            Out: <strong>{formatClock(row.record?.check_out)}</strong>
+          </span>
+        </div>
+      )}
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button
+          variant={isPresent ? "default" : "outline"}
+          onClick={() => mark("present")}
+          disabled={pending}
+          className="h-11"
+        >
+          {pending ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            "Present"
+          )}
+        </Button>
+        <Button
+          variant={status === "absent" ? "default" : "outline"}
+          onClick={() => mark("absent")}
+          disabled={pending}
+          className="h-11"
+        >
+          Absent
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function RegisterRowView({
+  row,
+  onApply,
+}: {
+  row: RegisterRow;
+  onApply: (studentId: string, record: AttendanceRecord) => void;
+}) {
+  const { pending, mark, status, isPresent } = useRegisterRow(row, onApply);
 
   return (
     <TableRow>

@@ -113,8 +113,98 @@ export default async function StudentsPage({
 
       <StudentsFilters classes={classes} />
 
-      <Card>
-        <div className="overflow-x-auto">
+      {/* Phone layout — a twelve-column table can't be read on a 390px screen,
+          so each student becomes a card carrying the fields that actually get
+          looked up on a phone (who, class, fee, status) with the rest a tap
+          away on the detail page. */}
+      <div className="space-y-2 lg:hidden">
+        {students.length === 0 && (
+          <Card className="p-8 text-center text-sm text-slate-500">
+            No students found. Add your first student to get started.
+          </Card>
+        )}
+
+        {students.map((student) => (
+          <Card key={student.id} className="p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <Link
+                  href={`/students/${student.id}`}
+                  className="block truncate font-medium text-slate-900 hover:underline"
+                >
+                  {student.name}
+                </Link>
+                <p className="truncate text-xs text-slate-500">
+                  <span className="font-mono">{student.unique_code}</span> ·{" "}
+                  {student.class_name}
+                </p>
+                <p className="truncate text-xs text-slate-500">
+                  s/o {student.father_name}
+                </p>
+              </div>
+              {student.active ? (
+                <Badge
+                  variant="secondary"
+                  className="shrink-0 bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
+                >
+                  Active
+                </Badge>
+              ) : (
+                <Badge variant="secondary" className="shrink-0">
+                  Inactive
+                </Badge>
+              )}
+            </div>
+
+            <div className="mt-2 flex items-center justify-between gap-3 border-t pt-2">
+              <div className="text-sm">
+                <span className="text-slate-500">Fee: </span>
+                <span className="font-semibold text-slate-900">
+                  {formatCurrency(student.final_fee)}
+                </span>
+                {Number(student.discount) > 0 && (
+                  <span className="ml-1 text-xs text-slate-500">
+                    (−{formatCurrency(student.discount)})
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button variant="ghost" size="sm" asChild className="h-9 px-2">
+                  <Link
+                    href={`/students/${student.id}`}
+                    aria-label={`View ${student.name}`}
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Link>
+                </Button>
+                <PrintQrButton
+                  student={{
+                    id: student.id,
+                    name: student.name,
+                    class_name: student.class_name,
+                    unique_code: student.unique_code,
+                    father_name: student.father_name,
+                  }}
+                />
+                <StudentFormDialog
+                  student={student}
+                  siblings={roster.filter((s) => s.id !== student.id)}
+                  schools={schools}
+                  siblingGroups={siblingGroups}
+                  trigger={
+                    <Button variant="ghost" size="sm" className="h-9 px-2">
+                      Edit
+                    </Button>
+                  }
+                />
+              </div>
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="hidden lg:block">
+        <div className="table-scroll overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>

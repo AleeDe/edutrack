@@ -34,6 +34,137 @@ export interface MarkResult {
   message: string;
 }
 
+/**
+ * What the confirmation sheet shows *before* anything is written.
+ *
+ * The scan used to mark attendance the instant a code decoded, which made a
+ * mis-scan an irreversible database write and gave the operator no chance to
+ * notice they had the wrong student. This is the read-only half: identify the
+ * student, work out what the next action *would* be, and hand it to the UI to
+ * confirm. Nothing is persisted until markStudent runs.
+ */
+export interface ScanPreview {
+  student: Pick<Student, "id" | "name" | "class_name" | "unique_code">;
+  /** Today's row, if the student has already been marked. */
+  today: AttendanceRecord | null;
+  /** What a confirmation would do — drives the button's label and colour. */
+  nextAction: "check-in" | "check-out" | "already-complete";
+  /** The two days before today, so the operator sees a pattern before acting. */
+  recent: AttendanceRecord[];
+  /** Class start for today. Null on an off day, where there is no timing. */
+  startTime: string | null;
+  /** Set when today is a holiday/off day — confirmation is blocked. */
+  offReason: string | null;
+  /** True when confirming now would land as late, so the sheet can warn first. */
+  wouldBeLate: boolean;
+}
+
+/** Looks a student up by unique code, for the preview sheet. */
+export async function previewByCode(
+  rawCode: string,
+  mode: MarkMode = "auto"
+): Promise<ActionResult<ScanPreview>> {
+  const code = rawCode.trim();
+  if (!code) return { ok: false, error: "Enter a student code." };
+
+  const supabase = createSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("students")
+    .select("id")
+    .ilike("unique_code", code)
+    .maybeSingle();
+
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "Invalid code" };
+
+  return previewStudent(data.id, mode);
+}
+
+/** Looks a student up by id — the QR path. */
+export async function previewByQr(
+  studentId: string,
+  mode: MarkMode = "auto"
+): Promise<ActionResult<ScanPreview>> {
+  return previewStudent(studentId, mode);
+}
+
+/**
+ * Builds the preview. Mirrors markStudent's decision logic exactly so the
+ * button never promises an action different from the one that runs.
+ */
+async function previewStudent(
+  studentId: string,
+  mode: MarkMode
+): Promise<ActionResult<ScanPreview>> {
+  const supabase = createSupabaseAdminClient();
+
+  const { data: student, error: studentError } = await supabase
+    .from("students")
+    .select("id, name, class_name, unique_code, active")
+    .eq("id", studentId)
+    .maybeSingle();
+
+  if (studentError) return { ok: false, error: studentError.message };
+  if (!student) return { ok: false, error: "Invalid code" };
+  if (!student.active) {
+    return { ok: false, error: `${student.name} is not an active student.` };
+  }
+
+  const date = todayInKarachi();
+  const day = await resolveDate(date);
+
+  const { data: todayRow } = await supabase
+    .from("attendance")
+    .select("*")
+    .eq("student_id", studentId)
+    .eq("date", date)
+    .maybeSingle();
+
+  const today = todayRow as AttendanceRecord | null;
+
+  // Same predicates as markStudent — kept in step deliberately.
+  const wantsCheckIn =
+    mode === "in" || (mode === "auto" && (!today || today.check_in === null));
+  const wantsCheckOut =
+    mode === "out" ||
+    (mode === "auto" &&
+      Boolean(today) &&
+      today!.check_in !== null &&
+      today!.check_out === null);
+
+  const nextAction: ScanPreview["nextAction"] = wantsCheckIn
+    ? "check-in"
+    : wantsCheckOut
+      ? "check-out"
+      : "already-complete";
+
+  const recent = (await getRecentAttendance(studentId, 3)).filter(
+    (row) => row.date !== date
+  );
+
+  return {
+    ok: true,
+    data: {
+      student: {
+        id: student.id,
+        name: student.name,
+        class_name: student.class_name,
+        unique_code: student.unique_code,
+      },
+      today,
+      nextAction,
+      recent: recent.slice(0, 2),
+      startTime: day.startTime,
+      offReason: day.isOff
+        ? day.reason ?? `${day.dayOfWeek} is not a class day.`
+        : null,
+      wouldBeLate:
+        nextAction === "check-in" &&
+        statusForCheckIn(new Date(), day.startTime) === "late",
+    },
+  };
+}
+
 function revalidateAttendance() {
   revalidatePath("/attendance");
   revalidatePath("/attendance/report");

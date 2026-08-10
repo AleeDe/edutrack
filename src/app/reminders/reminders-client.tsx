@@ -225,7 +225,7 @@ export function RemindersClient({
             </Label>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="table-scroll overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>

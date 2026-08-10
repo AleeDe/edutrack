@@ -668,7 +668,7 @@ export function InvoicesClient({
       {/* Table                                                             */}
       {/* ---------------------------------------------------------------- */}
       <Card className="no-print overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="table-scroll overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>

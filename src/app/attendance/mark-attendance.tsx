@@ -1,36 +1,43 @@
 "use client";
 
-import { Camera, CheckCircle2, Loader2, LogIn, LogOut } from "lucide-react";
+import { Camera, CheckCircle2, Keyboard, Loader2, LogIn, LogOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatClock, formatDayDate } from "@/lib/attendance-shared";
+import { formatClock } from "@/lib/attendance-shared";
 
 import {
   markByCode,
   markByQr,
+  previewByCode,
+  previewByQr,
   type MarkMode,
   type MarkResult,
+  type ScanPreview,
 } from "./actions";
 import { QrScanner } from "./qr-scanner";
+import { ScanConfirmDialog } from "./scan-confirm-dialog";
 
-/** How long the confirmation card stays up before clearing. */
-const CARD_VISIBLE_MS = 3000;
-/** The input clears sooner, so the next student can be typed immediately. */
-const INPUT_CLEAR_MS = 2000;
+/** How long the success banner stays up before clearing. */
+const CARD_VISIBLE_MS = 4000;
 
 /**
- * The day is not passed in: markByCode/markByQr re-resolve the schedule
- * server-side on every mark, so lateness is judged against the live timetable
+ * The day is not passed in: the mark actions re-resolve the schedule
+ * server-side on every write, so lateness is judged against the live timetable
  * even if this page has been open since before an override was added.
+ *
+ * Flow: a scan or a typed code first *previews* the student (a read-only
+ * look-up), the operator reviews and confirms, and only then is the row
+ * written. Nothing about a scan is destructive until the confirm button.
  */
 export function MarkAttendance() {
   const [code, setCode] = useState("");
   const [result, setResult] = useState<MarkResult | null>(null);
+  const [preview, setPreview] = useState<ScanPreview | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   /**
    * Which half of the visit to record. "auto" suits one door handling both
@@ -46,18 +53,12 @@ export function MarkAttendance() {
   const [pending, startTransition] = useTransition();
 
   const inputRef = useRef<HTMLInputElement>(null);
-  // Timers are cleared on unmount and before each new scan so a fast
-  // succession of students can't leave a stale card on screen.
   const cardTimer = useRef<ReturnType<typeof setTimeout>>();
-  const inputTimer = useRef<ReturnType<typeof setTimeout>>();
 
   useEffect(() => {
     setSecureContext(window.isSecureContext);
     setOrigin(window.location.origin);
-    return () => {
-      clearTimeout(cardTimer.current);
-      clearTimeout(inputTimer.current);
-    };
+    return () => clearTimeout(cardTimer.current);
   }, []);
 
   /**
@@ -95,97 +96,129 @@ export function MarkAttendance() {
     }
   }, []);
 
-  const showResult = useCallback(
-    (data: MarkResult) => {
-      clearTimeout(cardTimer.current);
-      clearTimeout(inputTimer.current);
+  /** Buzzes the phone, where supported, as scan feedback the operator feels. */
+  const vibrate = useCallback((pattern: number | number[]) => {
+    try {
+      navigator.vibrate?.(pattern);
+    } catch {
+      /* Not supported on iOS Safari; ignore. */
+    }
+  }, []);
 
-      setResult(data);
-      beep(data.action !== "already-complete");
+  /* ---------------- Step 1 — look the student up ---------------- */
 
-      if (data.action === "already-complete") {
-        toast.info(data.message);
-      } else {
-        toast.success(data.message);
-      }
-
-      inputTimer.current = setTimeout(() => {
-        setCode("");
-        inputRef.current?.focus();
-      }, INPUT_CLEAR_MS);
-
-      cardTimer.current = setTimeout(() => setResult(null), CARD_VISIBLE_MS);
+  const openPreview = useCallback(
+    (data: ScanPreview) => {
+      setPreview(data);
+      beep(true);
+      vibrate(40);
     },
-    [beep]
+    [beep, vibrate]
   );
 
-  const submitCode = useCallback(
+  const failed = useCallback(
+    (message: string) => {
+      beep(false);
+      vibrate([60, 40, 60]);
+      toast.error(message);
+    },
+    [beep, vibrate]
+  );
+
+  const lookUpCode = useCallback(
     (raw: string) => {
       const value = raw.trim();
       if (!value || pending) return;
 
       startTransition(async () => {
-        const response = await markByCode(value, mode);
-        if (response.ok) {
-          showResult(response.data);
-        } else {
-          beep(false);
-          toast.error(response.error);
+        const response = await previewByCode(value, mode);
+        if (response.ok) openPreview(response.data);
+        else {
+          failed(response.error);
           setCode("");
           inputRef.current?.focus();
         }
       });
     },
-    [pending, showResult, beep, mode]
+    [pending, mode, openPreview, failed]
   );
 
   /** Called by the scanner once a payload's signature has been verified. */
   const handleScan = useCallback(
     (studentId: string) => {
+      // Guard against a decode landing while a sheet is already open.
+      if (preview) return;
       startTransition(async () => {
-        const response = await markByQr(studentId, mode);
-        if (response.ok) {
-          showResult(response.data);
-        } else {
-          beep(false);
-          toast.error(response.error);
-        }
+        const response = await previewByQr(studentId, mode);
+        if (response.ok) openPreview(response.data);
+        else failed(response.error);
       });
     },
-    [showResult, beep, mode]
+    [preview, mode, openPreview, failed]
   );
+
+  /* ---------------- Step 2 — commit after confirmation ---------------- */
+
+  const confirmMark = useCallback(() => {
+    if (!preview) return;
+    const fromScanner = scannerOpen;
+
+    startTransition(async () => {
+      // Route through the same action the code path uses so the server applies
+      // one set of rules regardless of how the student was identified.
+      const response = fromScanner
+        ? await markByQr(preview.student.id, mode)
+        : await markByCode(preview.student.unique_code, mode);
+
+      if (response.ok) {
+        clearTimeout(cardTimer.current);
+        setResult(response.data);
+        setPreview(null);
+        setCode("");
+        beep(true);
+        vibrate(80);
+        toast.success(response.data.message);
+        cardTimer.current = setTimeout(() => setResult(null), CARD_VISIBLE_MS);
+        if (!fromScanner) inputRef.current?.focus();
+      } else {
+        failed(response.error);
+      }
+    });
+  }, [preview, scannerOpen, mode, beep, vibrate, failed]);
+
+  const cancelPreview = useCallback(() => {
+    setPreview(null);
+    if (!scannerOpen) {
+      setCode("");
+      inputRef.current?.focus();
+    }
+  }, [scannerOpen]);
 
   return (
     <div className="space-y-4">
-      {result && <StudentCard result={result} />}
+      {result && <ResultBanner result={result} />}
 
-      {/* Applies to both methods below, so one choice covers the whole desk. */}
+      {/* Mode applies to both methods below, so one choice covers the desk. */}
       <Card>
         <CardContent className="p-3">
           <div className="grid grid-cols-3 gap-2">
-            <Button
-              variant={mode === "auto" ? "default" : "outline"}
+            <ModeButton
+              active={mode === "auto"}
               onClick={() => setMode("auto")}
-              className="h-11"
-            >
-              Auto
-            </Button>
-            <Button
-              variant={mode === "in" ? "default" : "outline"}
+              label="Auto"
+            />
+            <ModeButton
+              active={mode === "in"}
               onClick={() => setMode("in")}
-              className="h-11"
-            >
-              <LogIn className="mr-2 h-4 w-4" />
-              Check In
-            </Button>
-            <Button
-              variant={mode === "out" ? "default" : "outline"}
+              label="Check In"
+              icon={LogIn}
+            />
+            <ModeButton
+              active={mode === "out"}
               onClick={() => setMode("out")}
-              className="h-11"
-            >
-              <LogOut className="mr-2 h-4 w-4" />
-              Check Out
-            </Button>
+              label="Check Out"
+              icon={LogOut}
+            />
           </div>
           <p className="mt-2 text-center text-xs text-slate-500">
             {mode === "auto"
@@ -197,127 +230,154 @@ export function MarkAttendance() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {/* ---------------- Method A — code entry ---------------- */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Enter Code</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitCode(code);
-              }}
-              className="space-y-3"
-            >
-              <Input
-                ref={inputRef}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Enter student code e.g. STU-003"
-                // autoFocus is right here: the page exists to be typed into.
-                autoFocus
-                autoCapitalize="characters"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={pending}
-                className="h-16 text-center text-2xl font-semibold tracking-wide"
-                aria-label="Student code"
-              />
-              <Button
-                type="submit"
-                className="h-12 w-full text-base"
-                disabled={pending || !code.trim()}
-              >
-                {pending ? (
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="mr-2 h-5 w-5" />
-                )}
-                {mode === "in"
-                  ? "Check In"
-                  : mode === "out"
-                    ? "Check Out"
-                    : "Mark Attendance"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+      {/* ---------------- Primary action — scan ----------------
+          Scanning is the common case, so it leads and gets the largest
+          target; typing a code is the fallback beneath it. */}
+      <Card>
+        <CardContent className="space-y-3 p-4">
+          <Button
+            onClick={() => setScannerOpen(true)}
+            disabled={secureContext === false}
+            className="h-16 w-full text-base"
+          >
+            <Camera className="mr-2 h-6 w-6" />
+            Scan QR Code
+          </Button>
 
-        {/* ---------------- Method B — QR scanner ---------------- */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Scan QR</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
-            {scannerOpen ? (
-              <QrScanner
-                onScan={handleScan}
-                onClose={() => setScannerOpen(false)}
-              />
-            ) : (
-              <div className="flex flex-col items-center gap-3 py-6">
-                <Button
-                  onClick={() => setScannerOpen(true)}
-                  className="h-12 w-full text-base"
-                  variant="outline"
-                  disabled={secureContext === false}
-                >
-                  <Camera className="mr-2 h-5 w-5" />
-                  📷 Start QR Scanner
-                </Button>
-                {secureContext === false ? (
-                  // Browsers block getUserMedia on insecure origins outright,
-                  // so this is unfixable in code. Both escapes are offered:
-                  // switch to HTTPS, or tell Chrome to trust this origin.
-                  <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
-                    <p className="font-medium">
-                      Browsers block the camera on <code>http://</code>{" "}
-                      addresses. Two ways to fix it:
-                    </p>
-                    <p>
-                      <strong>1. Use HTTPS</strong> — run{" "}
-                      <code className="font-mono">npm run dev:https</code> and
-                      open the <strong>https://</strong> URL it prints.
-                    </p>
-                    <p>
-                      <strong>2. Or trust this origin in Chrome</strong> — open{" "}
-                      <code className="break-all font-mono">
-                        chrome://flags/#unsafely-treat-insecure-origin-as-secure
-                      </code>
-                      , add{" "}
-                      <code className="break-all font-mono">
-                        {origin || "this address"}
-                      </code>
-                      , set it to <strong>Enabled</strong>, and relaunch the
-                      browser.
-                    </p>
-                    <p className="text-amber-700">
-                      Code entry above works either way.
-                    </p>
-                  </div>
-                ) : (
-                  <p className="text-center text-xs text-slate-500">
-                    Uses the device camera. Print student cards from the
-                    Students page.
-                  </p>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+          {secureContext === false ? (
+            // Browsers block getUserMedia on insecure origins outright, so
+            // this is unfixable in code. Both escapes are offered.
+            <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+              <p className="font-medium">
+                Browsers block the camera on <code>http://</code> addresses. Two
+                ways to fix it:
+              </p>
+              <p>
+                <strong>1. Use HTTPS</strong> — run{" "}
+                <code className="font-mono">npm run dev:https</code> and open the{" "}
+                <strong>https://</strong> URL it prints.
+              </p>
+              <p>
+                <strong>2. Or trust this origin in Chrome</strong> — open{" "}
+                <code className="break-all font-mono">
+                  chrome://flags/#unsafely-treat-insecure-origin-as-secure
+                </code>
+                , add{" "}
+                <code className="break-all font-mono">
+                  {origin || "this address"}
+                </code>
+                , set it to <strong>Enabled</strong>, and relaunch the browser.
+              </p>
+              <p className="text-amber-700">Code entry below works either way.</p>
+            </div>
+          ) : (
+            <p className="text-center text-xs text-slate-500">
+              You&apos;ll review the student before attendance is saved.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* ---------------- Fallback — code entry ---------------- */}
+      <Card>
+        <CardContent className="p-4">
+          <div className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-700">
+            <Keyboard className="h-4 w-4 text-slate-400" />
+            Or enter code manually
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              lookUpCode(code);
+            }}
+            className="space-y-3"
+          >
+            <Input
+              ref={inputRef}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="STU-003"
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              // A code is alphanumeric; the plain keyboard is correct, but the
+              // enter key should read as the search it performs.
+              enterKeyHint="search"
+              disabled={pending}
+              className="h-14 text-center text-xl font-semibold tracking-wide"
+              aria-label="Student code"
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              className="h-12 w-full text-base"
+              disabled={pending || !code.trim()}
+            >
+              {pending ? (
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="mr-2 h-5 w-5" />
+              )}
+              Look Up Student
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      {scannerOpen && (
+        <QrScanner
+          onScan={handleScan}
+          onClose={() => {
+            setScannerOpen(false);
+            setPreview(null);
+          }}
+          paused={preview !== null || pending}
+        />
+      )}
+
+      {preview && (
+        <ScanConfirmDialog
+          preview={preview}
+          pending={pending}
+          onConfirm={confirmMark}
+          onCancel={cancelPreview}
+        />
+      )}
     </div>
   );
 }
 
+function ModeButton({
+  active,
+  onClick,
+  label,
+  icon: Icon,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+  icon?: typeof LogIn;
+}) {
+  return (
+    <Button
+      variant={active ? "default" : "outline"}
+      onClick={onClick}
+      aria-pressed={active}
+      // Stacked on narrow screens so the label never truncates mid-word.
+      className="h-12 flex-col gap-0.5 px-1 text-xs sm:h-11 sm:flex-row sm:gap-2 sm:text-sm"
+    >
+      {Icon && <Icon className="h-4 w-4" />}
+      {label}
+    </Button>
+  );
+}
+
 /* ------------------------------------------------------------------ */
-/* Confirmation card                                                   */
+/* Post-save confirmation                                              */
 /* ------------------------------------------------------------------ */
 
-function StudentCard({ result }: { result: MarkResult }) {
-  const { student, record, action, recent } = result;
+function ResultBanner({ result }: { result: MarkResult }) {
+  const { student, record, action } = result;
 
   const tone =
     action === "already-complete"
@@ -328,26 +388,22 @@ function StudentCard({ result }: { result: MarkResult }) {
 
   return (
     <Card className={`border-2 ${tone}`}>
-      <CardContent className="p-5">
-        <div className="flex items-start gap-4">
-          {/* Photo placeholder — students have no photo field yet, so the
-              initial stands in for one. */}
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white text-2xl font-semibold text-slate-500 ring-2 ring-white">
+      <CardContent className="p-4">
+        <div className="flex items-start gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-xl font-semibold text-slate-500">
             {student.name.charAt(0).toUpperCase()}
           </div>
-
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="truncate text-xl font-semibold text-slate-900">
+              <h3 className="truncate font-semibold text-slate-900">
                 {student.name}
               </h3>
               <StatusBadge status={record.status} />
             </div>
-            <p className="text-sm text-slate-600">
+            <p className="truncate text-sm text-slate-600">
               {student.class_name} · {student.unique_code}
             </p>
-
-            <div className="mt-3 flex flex-wrap gap-4 text-sm">
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <span className="flex items-center gap-1.5 text-slate-700">
                 <LogIn className="h-4 w-4 text-emerald-600" />
                 In: <strong>{formatClock(record.check_in)}</strong>
@@ -359,27 +415,6 @@ function StudentCard({ result }: { result: MarkResult }) {
             </div>
           </div>
         </div>
-
-        {recent.length > 0 && (
-          <div className="mt-4 border-t border-white/60 pt-3">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-              Last {recent.length} days
-            </p>
-            <ul className="space-y-1">
-              {recent.map((row) => (
-                <li
-                  key={row.id}
-                  className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"
-                >
-                  <span>{formatDayDate(row.date)}</span>
-                  <span className="tabular-nums">
-                    {formatClock(row.check_in)} → {formatClock(row.check_out)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </CardContent>
     </Card>
   );

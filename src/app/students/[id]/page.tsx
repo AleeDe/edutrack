@@ -258,7 +258,7 @@ export default async function StudentDetailPage({
               <CardTitle className="text-base">Fee History</CardTitle>
             </CardHeader>
             <CardContent className="pt-0">
-              <div className="overflow-x-auto">
+              <div className="table-scroll overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>

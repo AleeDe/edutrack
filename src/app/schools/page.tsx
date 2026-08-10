@@ -55,7 +55,7 @@ export default async function SchoolsPage() {
       </PageHeader>
 
       <Card>
-        <div className="overflow-x-auto">
+        <div className="table-scroll overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
