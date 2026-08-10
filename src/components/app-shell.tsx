@@ -11,7 +11,12 @@ import { Sidebar } from "@/components/sidebar";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  if (pathname === "/login") return <>{children}</>;
+  // /login has no session to navigate with; /scan is reached by people who
+  // only hold a scan token, so showing them app navigation they cannot open
+  // would be misleading as well as a hint at what else exists.
+  if (pathname === "/login" || pathname.startsWith("/scan")) {
+    return <>{children}</>;
+  }
 
   return (
     <>

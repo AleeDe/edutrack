@@ -34,6 +34,23 @@ export const env = {
 };
 
 /**
+ * Secret that unlocks the login-free /scan route.
+ *
+ * Optional by design: with it unset the route stays shut and the rest of the
+ * app is unaffected, so a deployment that never configures it simply doesn't
+ * expose a public scanner. Returns null rather than throwing for that reason.
+ *
+ * Deliberately NOT prefixed NEXT_PUBLIC_ — it must never be inlined into the
+ * client bundle. It is only ever compared server-side.
+ */
+export function getScanToken(): string | null {
+  const token = process.env.ATTENDANCE_SCAN_TOKEN?.trim();
+  // Short tokens are guessable; refuse them rather than offer weak protection.
+  if (!token || token.length < 24) return null;
+  return token;
+}
+
+/**
  * WhatsApp is optional: the app must run fine with Evolution unconfigured.
  * Returns null instead of throwing so callers can degrade gracefully.
  */

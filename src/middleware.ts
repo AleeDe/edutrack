@@ -2,6 +2,12 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isAdminEmail } from "@/lib/auth";
+import {
+  SCAN_COOKIE,
+  SCAN_TOKEN_PARAM,
+  scanCookieOptions,
+  tokenMatches,
+} from "@/lib/scan-auth";
 
 /**
  * Every route except /login requires the administrator session.
@@ -10,6 +16,42 @@ import { isAdminEmail } from "@/lib/auth";
  * write cookies, so without this the session would expire mid-session.
  */
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  /**
+   * The login-free scanner, checked before Supabase is even consulted.
+   *
+   * It is the one route that a bearer token can open. Access is granted by
+   * the token in the query string (first visit) or the cookie it is exchanged
+   * for (every visit after). Anything without either falls through to the
+   * normal admin gate below, so an unauthorised visitor to /scan just gets
+   * the login page.
+   */
+  if (pathname === "/scan" || pathname.startsWith("/scan/")) {
+    const supplied = request.nextUrl.searchParams.get(SCAN_TOKEN_PARAM);
+    const cookieToken = request.cookies.get(SCAN_COOKIE)?.value;
+
+    if (tokenMatches(supplied)) {
+      // Strip the token from the URL and store it as an httpOnly cookie, so
+      // it stops living in the address bar, history and shared screenshots.
+      const clean = request.nextUrl.clone();
+      clean.searchParams.delete(SCAN_TOKEN_PARAM);
+      const redirect = NextResponse.redirect(clean);
+      redirect.cookies.set(
+        SCAN_COOKIE,
+        supplied!,
+        scanCookieOptions(request.nextUrl.protocol === "https:")
+      );
+      return redirect;
+    }
+
+    if (tokenMatches(cookieToken)) {
+      return NextResponse.next({ request });
+    }
+    // No valid token — fall through to the admin session check, so a signed-in
+    // admin can still open /scan directly from the app.
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -38,7 +80,6 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
   const isLoginRoute = pathname === "/login";
 
   if (user && !isAdminEmail(user.email)) {

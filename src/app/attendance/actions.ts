@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { getRecentAttendance, resolveDate } from "@/lib/attendance-queries";
 import { statusForCheckIn, todayInKarachi } from "@/lib/attendance-shared";
+import { requireAdmin, requireMarkAccess } from "@/lib/scan-guard";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import type {
   ActionResult,
@@ -67,6 +68,11 @@ export async function previewByCode(
   const code = rawCode.trim();
   if (!code) return { ok: false, error: "Enter a student code." };
 
+  // As in markByCode — authorise before the lookup so the "Invalid code"
+  // response can't be used to enumerate student codes.
+  const access = await requireMarkAccess();
+  if (!access.ok) return { ok: false, error: access.error };
+
   const supabase = createSupabaseAdminClient();
   const { data, error } = await supabase
     .from("students")
@@ -96,6 +102,11 @@ async function previewStudent(
   studentId: string,
   mode: MarkMode
 ): Promise<ActionResult<ScanPreview>> {
+  // Guarded here rather than in each caller: every preview entry point funnels
+  // through this function, so there is no path that can forget the check.
+  const access = await requireMarkAccess();
+  if (!access.ok) return { ok: false, error: access.error };
+
   const supabase = createSupabaseAdminClient();
 
   const { data: student, error: studentError } = await supabase
@@ -183,6 +194,11 @@ export async function markByCode(
   const code = rawCode.trim();
   if (!code) return { ok: false, error: "Enter a student code." };
 
+  // Checked before the lookup, not just in markStudent: without this an
+  // unauthorised caller could probe which codes exist from the error message.
+  const access = await requireMarkAccess();
+  if (!access.ok) return { ok: false, error: access.error };
+
   const supabase = createSupabaseAdminClient();
   const { data, error } = await supabase
     .from("students")
@@ -223,6 +239,11 @@ async function markStudent(
   markedBy: MarkedBy,
   mode: MarkMode = "auto"
 ): Promise<ActionResult<MarkResult>> {
+  // The single write chokepoint for both the code and QR paths — and the one
+  // the public /scan route reaches, so it must never be assumed authorised.
+  const access = await requireMarkAccess();
+  if (!access.ok) return { ok: false, error: access.error };
+
   const supabase = createSupabaseAdminClient();
 
   const { data: student, error: studentError } = await supabase
@@ -375,6 +396,11 @@ export async function setAttendanceStatus(
   studentId: string,
   status: AttendanceStatus
 ): Promise<ActionResult<AttendanceRecord>> {
+  // Admin only. A scan-token holder may mark arrivals and departures, but
+  // must not be able to override a status by hand.
+  const access = await requireAdmin();
+  if (!access.ok) return { ok: false, error: access.error };
+
   const supabase = createSupabaseAdminClient();
   const date = todayInKarachi();
 
@@ -414,6 +440,10 @@ export async function setAttendanceStatus(
 export async function clearAttendance(
   studentId: string
 ): Promise<ActionResult> {
+  // Admin only — deletion is never part of the scanner's job.
+  const access = await requireAdmin();
+  if (!access.ok) return { ok: false, error: access.error };
+
   const supabase = createSupabaseAdminClient();
   const { error } = await supabase
     .from("attendance")
@@ -437,6 +467,11 @@ export async function refreshRegister(): Promise<
     records: AttendanceRecord[];
   }>
 > {
+  // Admin only — this returns the entire active roster, which the scanner
+  // has no need for and must not be able to enumerate.
+  const access = await requireAdmin();
+  if (!access.ok) return { ok: false, error: access.error };
+
   const supabase = createSupabaseAdminClient();
   const date = todayInKarachi();
 
