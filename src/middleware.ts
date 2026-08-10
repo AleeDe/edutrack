@@ -2,55 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isAdminEmail } from "@/lib/auth";
-import {
-  SCAN_COOKIE,
-  SCAN_TOKEN_PARAM,
-  scanCookieOptions,
-  tokenMatches,
-} from "@/lib/scan-auth";
 
 /**
  * Every route except /login requires the administrator session.
  *
  * Also refreshes the auth cookie on each request — Server Components can't
- * write cookies, so without this the session would expire mid-session.
+ * write cookies, so without this the session would expire mid-session. That
+ * refresh is what keeps the saved /scan shortcut working day after day
+ * without a new sign-in.
  */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-
-  /**
-   * The login-free scanner, checked before Supabase is even consulted.
-   *
-   * It is the one route that a bearer token can open. Access is granted by
-   * the token in the query string (first visit) or the cookie it is exchanged
-   * for (every visit after). Anything without either falls through to the
-   * normal admin gate below, so an unauthorised visitor to /scan just gets
-   * the login page.
-   */
-  if (pathname === "/scan" || pathname.startsWith("/scan/")) {
-    const supplied = request.nextUrl.searchParams.get(SCAN_TOKEN_PARAM);
-    const cookieToken = request.cookies.get(SCAN_COOKIE)?.value;
-
-    if (tokenMatches(supplied)) {
-      // Strip the token from the URL and store it as an httpOnly cookie, so
-      // it stops living in the address bar, history and shared screenshots.
-      const clean = request.nextUrl.clone();
-      clean.searchParams.delete(SCAN_TOKEN_PARAM);
-      const redirect = NextResponse.redirect(clean);
-      redirect.cookies.set(
-        SCAN_COOKIE,
-        supplied!,
-        scanCookieOptions(request.nextUrl.protocol === "https:")
-      );
-      return redirect;
-    }
-
-    if (tokenMatches(cookieToken)) {
-      return NextResponse.next({ request });
-    }
-    // No valid token — fall through to the admin session check, so a signed-in
-    // admin can still open /scan directly from the app.
-  }
 
   let response = NextResponse.next({ request });
 
@@ -118,7 +80,11 @@ export const config = {
   // `_next/image`: `next dev` serves HMR chunks and other runtime files from
   // sibling paths, and redirecting those to /login hands the browser HTML
   // where it expects JavaScript.
+  // manifest.webmanifest is excluded because the browser fetches it without
+  // credentials when installing to the home screen; redirecting it to /login
+  // returns HTML where a manifest is expected and the install silently fails.
+  // It names the app and its start URL — nothing that isn't already public.
   matcher: [
-    "/((?!_next/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!_next/|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

@@ -1,6 +1,7 @@
 "use client";
 
 import { Camera, Keyboard, Loader2, X } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -25,14 +26,15 @@ const RESULT_MS = 2500;
  * The whole of the login-free scanner.
  *
  * Unlike the in-app Mark Attendance tab, this opens the camera on arrival:
- * the operator taps the home-screen icon and is already scanning. Everything
- * else is deliberately shared with the admin flow — the same preview action,
- * the same confirmation sheet, the same server-side guard — so the two cannot
- * diverge in what they record or what they check.
+ * tap the home-screen icon and you are already scanning, with no dashboard
+ * and no tab to navigate through first. Everything else is deliberately
+ * shared with the in-app flow — the same preview action, the same
+ * confirmation sheet, the same server-side guard — so the two cannot diverge
+ * in what they record or what they check.
  *
- * Mode is fixed to "auto" here. The explicit in/out modes are a desk-side
- * correction tool; exposing them on an unattended public station would let a
- * mis-tap silently rewrite arrivals as departures for everyone that follows.
+ * Mode is fixed to "auto" here: first scan of the day checks in, the second
+ * checks out. The explicit in/out overrides stay on the full Attendance page,
+ * where there is room to see what they are doing.
  */
 export function ScanStation() {
   const [cameraOn, setCameraOn] = useState(true);
@@ -178,6 +180,14 @@ export function ScanStation() {
             <Keyboard className="mr-2 h-5 w-5" />
             Enter code instead
           </Button>
+          {/* Closing the camera would otherwise be a dead end — this screen
+              has no app navigation of its own. */}
+          <Link
+            href="/attendance"
+            className="mt-2 text-sm text-slate-400 underline underline-offset-4 hover:text-slate-200"
+          >
+            Open full Attendance page
+          </Link>
         </div>
       )}
 

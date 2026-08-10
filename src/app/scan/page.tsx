@@ -1,11 +1,6 @@
-import { ShieldAlert } from "lucide-react";
-
-import { getScanToken } from "@/lib/env";
-import { hasScanAccess } from "@/lib/scan-session";
-
 import { ScanStation } from "./scan-station";
 
-// The token cookie is read per request, and attendance is inherently live.
+// Attendance is inherently live, and the session cookie is read per request.
 export const dynamic = "force-dynamic";
 
 export const metadata = {
@@ -13,34 +8,16 @@ export const metadata = {
 };
 
 /**
- * The login-free attendance scanner.
+ * The camera-first attendance shortcut.
  *
- * Reached at /scan?k=<token>; middleware swaps the token for an httpOnly
- * cookie and redirects here clean, so the saved home-screen shortcut keeps
- * working without ever showing a login form.
+ * Same administrator session as the rest of the app — middleware sends anyone
+ * without it to /login, and refreshes the cookie on every visit so a phone
+ * that has signed in once stays signed in.
  *
- * Middleware already refuses unauthorised requests, sending them to /login.
- * The check is repeated here because a page must not depend on middleware for
- * its own authorisation — a matcher change or a direct render would otherwise
- * silently expose it.
+ * It exists as its own route so it can be saved to a phone's home screen:
+ * tapping that icon lands directly on an open camera, instead of loading the
+ * dashboard and navigating to Attendance and then into the scan tab.
  */
 export default function ScanPage() {
-  if (!getScanToken() || !hasScanAccess()) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
-        <div className="max-w-sm space-y-3 text-center">
-          <ShieldAlert className="mx-auto h-10 w-10 text-slate-500" />
-          <h1 className="text-lg font-semibold text-white">
-            Scanner not available
-          </h1>
-          <p className="text-sm text-slate-400">
-            This link is invalid or has been revoked. Ask the administrator for
-            a current scanner link.
-          </p>
-        </div>
-      </main>
-    );
-  }
-
   return <ScanStation />;
 }
