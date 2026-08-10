@@ -1,0 +1,25 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+
+import { Sidebar } from "@/components/sidebar";
+
+/**
+ * Wraps pages in the sidebar chrome — except /login, which is rendered
+ * full-bleed because there's no session yet to navigate with.
+ */
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+
+  if (pathname === "/login") return <>{children}</>;
+
+  return (
+    <>
+      <Sidebar />
+      {/* Left padding clears the fixed desktop sidebar. */}
+      <div className="md:pl-64">
+        <main className="min-h-screen p-4 sm:p-6 lg:p-8">{children}</main>
+      </div>
+    </>
+  );
+}

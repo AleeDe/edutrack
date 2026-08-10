@@ -34,3 +34,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local dev server logs
+dev.log
+dev.err
+h.log
+
+# Local HTTPS certificates — never commit private keys.
+/certs
+
+# supabase local cli state
+supabase/.temp/

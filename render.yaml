@@ -1,0 +1,99 @@
+# Evolution API (WhatsApp gateway) for EduTrack — Render Blueprint
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> point at the repo holding
+# this file. See WHATSAPP_SETUP.md for the full walkthrough.
+#
+# NOTE ON PLANS: `plan: free` is set below so you can test without a card, but
+# free web services spin down after 15 minutes of inactivity and lose their
+# filesystem on every restart. For WhatsApp that means the session is dropped
+# and you must rescan the QR code. Use `starter` for anything real —
+# see WHATSAPP_SETUP.md ("Why the free plan will log you out").
+
+databases:
+  # Evolution API v2 requires PostgreSQL; it will not start without one.
+  # Free Postgres on Render expires 30 days after creation.
+  - name: edutrack-evolution-db
+    databaseName: evolution
+    user: evolution
+    plan: free
+
+services:
+  - type: web
+    name: edutrack-evolution-api
+    runtime: image
+    plan: free
+    region: singapore
+    image:
+      url: docker.io/atendai/evolution-api:v2.1.1
+    healthCheckPath: /
+    envVars:
+      # --- Server ---------------------------------------------------------
+      # Evolution builds webhook/media URLs from SERVER_URL, so it must match
+      # the public address of this service exactly.
+      - key: SERVER_URL
+        value: https://edutrack-evolution-api.onrender.com
+      # Render routes external traffic to the port named by PORT.
+      - key: PORT
+        value: "8080"
+
+      # --- Authentication -------------------------------------------------
+      # Render generates this once and stores it. Read it from the dashboard
+      # (Environment tab) after the first deploy — it is your API key.
+      - key: AUTHENTICATION_API_KEY
+        generateValue: true
+      - key: AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES
+        value: "true"
+
+      # --- Database (required in v2) --------------------------------------
+      - key: DATABASE_ENABLED
+        value: "true"
+      - key: DATABASE_PROVIDER
+        value: postgresql
+      - key: DATABASE_CONNECTION_URI
+        fromDatabase:
+          name: edutrack-evolution-db
+          property: connectionString
+      - key: DATABASE_CONNECTION_CLIENT_NAME
+        value: edutrack
+      # Persist instance + session data so a restart doesn't force a rescan.
+      - key: DATABASE_SAVE_DATA_INSTANCE
+        value: "true"
+      # Message history is not needed — EduTrack only sends reminders, and
+      # storing chat logs would fill the 1 GB free database quickly.
+      - key: DATABASE_SAVE_DATA_NEW_MESSAGE
+        value: "false"
+      - key: DATABASE_SAVE_MESSAGE_UPDATE
+        value: "false"
+      - key: DATABASE_SAVE_DATA_CONTACTS
+        value: "false"
+      - key: DATABASE_SAVE_DATA_CHATS
+        value: "false"
+
+      # --- Session --------------------------------------------------------
+      - key: CONFIG_SESSION_PHONE_CLIENT
+        value: EduTrack
+      - key: CONFIG_SESSION_PHONE_NAME
+        value: Chrome
+      - key: QRCODE_LIMIT
+        value: "30"
+      # Keep instances across restarts; deleting them forces a QR rescan.
+      - key: DEL_INSTANCE
+        value: "false"
+
+      # --- Optional integrations (all off — EduTrack only sends text) ------
+      - key: CACHE_REDIS_ENABLED
+        value: "false"
+      - key: CACHE_LOCAL_ENABLED
+        value: "false"
+      - key: RABBITMQ_ENABLED
+        value: "false"
+      - key: SQS_ENABLED
+        value: "false"
+      - key: WEBSOCKET_ENABLED
+        value: "false"
+
+      # --- Logging --------------------------------------------------------
+      - key: LOG_LEVEL
+        value: ERROR
+      - key: LOG_BAILEYS
+        value: error
