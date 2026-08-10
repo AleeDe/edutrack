@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { SignOutButton } from "@/components/sign-out-button";
 import { cn } from "@/lib/utils";
@@ -57,6 +57,21 @@ export function Sidebar() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
+  // The page behind a drawer must not scroll, or a swipe over the scrim moves
+  // the content the user is trying to come back to.
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
+
+  // A route change means the user has arrived; the drawer has served its
+  // purpose and should not survive into the new page.
+  useEffect(() => setOpen(false), [pathname]);
+
   const nav = (
     <nav className="flex flex-col gap-1 px-3">
       {NAV_ITEMS.map((item) => {
@@ -77,7 +92,9 @@ export function Sidebar() {
               href={item.href}
               onClick={() => setOpen(false)}
               className={cn(
-                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                // py-2.5 on mobile clears the 44px touch minimum; md tightens
+                // it back to the denser desktop rhythm.
+                "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors md:py-2",
                 active
                   ? "bg-slate-800 text-white"
                   : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-100"
@@ -97,7 +114,7 @@ export function Sidebar() {
                     href={child.href}
                     onClick={() => setOpen(false)}
                     className={cn(
-                      "block rounded-md px-3 py-1.5 text-sm transition-colors",
+                      "block rounded-md px-3 py-2.5 text-sm transition-colors md:py-1.5",
                       pathname === child.href
                         ? "bg-slate-800 text-white"
                         : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-100"
@@ -135,17 +152,45 @@ export function Sidebar() {
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-label={open ? "Close navigation" : "Open navigation"}
-          className="rounded-md p-1.5 text-slate-300 hover:bg-slate-800"
+          className="-mr-2 flex h-11 w-11 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800"
         >
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </div>
 
+      {/* Mobile drawer.
+          It overlays rather than pushing the page down: the old inline panel
+          shoved the content out of view, so opening the menu lost the user's
+          place and closing it dumped them somewhere unexpected. A drawer keeps
+          the page underneath stable, and the scrim gives an obvious, forgiving
+          way out. */}
       {open && (
-        <div className="border-b border-slate-800 bg-slate-900 pb-4 md:hidden no-print">
-          {nav}
-          <div className="mt-1 px-3">
-            <SignOutButton />
+        <div className="fixed inset-0 z-50 md:hidden no-print">
+          <button
+            type="button"
+            aria-label="Close navigation"
+            onClick={() => setOpen(false)}
+            className="absolute inset-0 bg-slate-950/60"
+          />
+          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col overflow-y-auto bg-slate-900 shadow-xl">
+            <div className="flex items-center justify-between px-4 py-4">
+              <div className="flex items-center gap-2">
+                <GraduationCap className="h-5 w-5 text-blue-400" />
+                <span className="font-semibold text-white">EduTrack</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close navigation"
+                className="flex h-10 w-10 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {nav}
+            <div className="safe-bottom mt-auto px-3 pt-4">
+              <SignOutButton />
+            </div>
           </div>
         </div>
       )}

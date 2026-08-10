@@ -113,7 +113,7 @@ export default async function DashboardPage() {
         </Button>
       </PageHeader>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:mb-6 sm:gap-4 lg:grid-cols-5">
         <StatCard
           label="Total Students"
           value={rows.length}
@@ -161,7 +161,7 @@ export default async function DashboardPage() {
             <Link href="/invoices">View invoices</Link>
           </Button>
         </CardHeader>
-        <CardContent className="grid gap-4 pt-0 sm:grid-cols-4">
+        <CardContent className="grid grid-cols-2 gap-3 pt-0 sm:gap-4 sm:grid-cols-4">
           <div>
             <div className="text-2xl font-semibold text-slate-900">
               {familyKeys.size}
