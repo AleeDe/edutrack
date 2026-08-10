@@ -41,6 +41,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Attendance",
     icon: ClipboardCheck,
     children: [
+      { href: "/scan", label: "Open Scanner" },
       { href: "/attendance", label: "Mark Attendance" },
       { href: "/attendance/report", label: "Weekly Report" },
       { href: "/attendance/alerts", label: "Alerts" },
@@ -75,9 +76,13 @@ export function Sidebar() {
   const nav = (
     <nav className="flex flex-col gap-1 px-3">
       {NAV_ITEMS.map((item) => {
-        // Match nested routes too, e.g. /students/[id].
+        // Match nested routes too, e.g. /students/[id]. A child is also
+        // checked explicitly, because /scan belongs to the Attendance section
+        // without sitting under its path.
         const inSection =
-          pathname === item.href || pathname.startsWith(`${item.href}/`);
+          pathname === item.href ||
+          pathname.startsWith(`${item.href}/`) ||
+          (item.children?.some((c) => c.href === pathname) ?? false);
         const Icon = item.icon;
 
         // A parent with children highlights the section but only reads as

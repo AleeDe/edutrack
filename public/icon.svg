@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EduTrack">
+  <!-- Home-screen icon. A graduation cap over a QR-style frame: the app is a
+       coaching-centre tool whose phone shortcut opens the scanner.
+
+       Drawn rather than rasterised so one file covers every launcher size,
+       and given a full-bleed background because iOS composites no backdrop of
+       its own behind a transparent icon. -->
+  <rect width="512" height="512" rx="112" fill="#0f172a"/>
+
+  <!-- Scanner corner marks -->
+  <g fill="none" stroke="#1e3a5f" stroke-width="18" stroke-linecap="round">
+    <path d="M104 168v-40a24 24 0 0 1 24-24h40"/>
+    <path d="M408 168v-40a24 24 0 0 0-24-24h-40"/>
+    <path d="M104 344v40a24 24 0 0 0 24 24h40"/>
+    <path d="M408 344v40a24 24 0 0 1-24 24h-40"/>
+  </g>
+
+  <!-- Graduation cap -->
+  <g fill="#60a5fa">
+    <path d="M256 176 136 224l120 48 120-48-120-48Z"/>
+    <path d="M176 262v54c0 8 5 15 13 19 20 10 43 15 67 15s47-5 67-15c8-4 13-11 13-19v-54l-72 29a24 24 0 0 1-16 0l-72-29Z" opacity=".85"/>
+  </g>
+  <path d="M392 232v72" stroke="#60a5fa" stroke-width="14" stroke-linecap="round" fill="none"/>
+</svg>

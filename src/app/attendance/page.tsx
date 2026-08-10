@@ -9,7 +9,7 @@ import {
 } from "@/lib/attendance-queries";
 import { todayInKarachi } from "@/lib/attendance-shared";
 import Link from "next/link";
-import { BarChart3, BellRing } from "lucide-react";
+import { BarChart3, BellRing, Camera } from "lucide-react";
 
 import { AttendanceClient } from "./attendance-client";
 
@@ -53,6 +53,14 @@ export default async function AttendancePage() {
   return (
     <>
       <PageHeader title="Attendance" description="Mark and review today">
+        {/* Leads the actions: on a phone this is the thing being opened, and
+            it's the page worth saving to the home screen. */}
+        <Button asChild>
+          <Link href="/scan">
+            <Camera className="mr-2 h-4 w-4" />
+            Open Scanner
+          </Link>
+        </Button>
         <Button asChild variant="outline">
           <Link href="/attendance/report">
             <BarChart3 className="mr-2 h-4 w-4" />
